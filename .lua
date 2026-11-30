@@ -1,127 +1,700 @@
--- AURORA GLASS | fresh standalone Luau client script for your own Roblox experience.
--- Place in StarterPlayerScripts as a LocalScript to use supported Roblox APIs.
--- Gameplay controls are local prototypes; a live multiplayer game needs server authorization.
-local Players = game:GetService('Players')
-local UIS = game:GetService('UserInputService')
-local Run = game:GetService('RunService')
-local Tween = game:GetService('TweenService')
-local Lighting = game:GetService('Lighting')
-local Tags = game:GetService('CollectionService')
-local Http = game:GetService('HttpService')
-local P = Players.LocalPlayer
-if not P then return end
-local pg = P:WaitForChild('PlayerGui')
-if shared.AuroraClose then pcall(shared.AuroraClose) end
-local defaults = {speed=24, speedOn=false, fov=90, fovOn=false, esp=false, pallets=false, range=100, weather='Clear', intensity=0.65, day='Default', fog=0, hue=0.58, glass=0.27, blur=14, snow=true, widget=true, quality=0.65, spin=0.45, hunterColor='Red', palletColor='White', keys={Menu='LeftControl',Speed='C',Teleport='V',Phase='R',Spin='Z',FOV='X'}, x=0.5,y=0.5,wx=0.87,wy=0.46}
-local function clone(t) local r={} for k,v in pairs(t) do r[k]=type(v)=='table' and clone(v) or v end return r end
-local S=clone(defaults)
-if type(shared.AuroraSettings)=='table' then for k,v in pairs(shared.AuroraSettings) do if type(v)==type(defaults[k]) then S[k]=v end end end
-shared.AuroraSettings=S
-local conns, owned, marks={}, {}, {}
-local closed=false
-local function connect(sig,fn) local c=sig:Connect(fn); table.insert(conns,c); return c end
-local function obj(class,props,parent) local o=Instance.new(class); for k,v in pairs(props or {}) do o[k]=v end; o.Parent=parent; return o end
-local function own(o) table.insert(owned,o); return o end
-local function round(o,n) obj('UICorner',{CornerRadius=UDim.new(0,n or 12)},o) end
-local function tween(o,p,t) local a=Tween:Create(o,TweenInfo.new(t or .25,Enum.EasingStyle.Quint,Enum.EasingDirection.Out),p); a:Play(); return a end
-local white=Color3.fromRGB(240,246,255)
-local muted=Color3.fromRGB(161,174,196)
-local green=Color3.fromRGB(79,222,145)
-local red=Color3.fromRGB(255,87,107)
-local function accent() return Color3.fromHSV(S.hue,.48,1) end
-local function text(parent,str,size,pos,sz,color) return obj('TextLabel',{BackgroundTransparency=1,Text=str,TextColor3=color or white,Font=Enum.Font.GothamMedium,TextSize=size,Position=pos,Size=sz,TextXAlignment=Enum.TextXAlignment.Left},parent) end
-local function glass(o,n) o.BackgroundColor3=Color3.fromRGB(21,28,40); o.BackgroundTransparency=S.glass; round(o,n); obj('UIStroke',{Color=white,Transparency=.72,Thickness=1},o); obj('UIGradient',{Rotation=42,Color=ColorSequence.new(Color3.fromRGB(233,244,255),Color3.fromRGB(128,155,189))},o) end
-local function button(parent,label,pos,size,fn) local b=obj('TextButton',{Text=label,TextColor3=white,Font=Enum.Font.GothamMedium,TextSize=13,Position=pos,Size=size,BackgroundColor3=Color3.fromRGB(61,72,90),BackgroundTransparency=.48,AutoButtonColor=false},parent); round(b,9); connect(b.Activated,fn); connect(b.MouseEnter,function() tween(b,{BackgroundTransparency=.22},.12) end); connect(b.MouseLeave,function() tween(b,{BackgroundTransparency=.48},.12) end); return b end
-local gui=own(obj('ScreenGui',{Name='AuroraGlass',ResetOnSpawn=false,IgnoreGuiInset=true,DisplayOrder=100},pg))
-local mouseUnlock=obj('TextButton',{Name='MouseUnlock',Text='',BackgroundTransparency=1,Size=UDim2.fromOffset(1,1),Modal=false},gui)
-local win=obj('CanvasGroup',{Name='Aurora',AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(S.x,S.y),Size=UDim2.fromOffset(620,440),GroupTransparency=1,Visible=false},gui); glass(win,24)
-local scale=obj('UIScale',{Scale=.92},win)
-local bg=obj('Frame',{BackgroundTransparency=1,Size=UDim2.fromScale(1,1),ClipsDescendants=true},win)
-local flakes={}
-for i=1,30 do local f=obj('Frame',{BackgroundColor3=white,BackgroundTransparency=.48,BorderSizePixel=0,Size=UDim2.fromOffset(2+i%3,2+i%3)},bg); round(f,4); flakes[i]={f=f,x=math.random(),y=math.random(),v=.035+math.random()*.07} end
-local title=text(win,'AURORA  /  GLASS',19,UDim2.fromOffset(19,12),UDim2.fromOffset(280,28)); title.Font=Enum.Font.GothamBold
-local subtitle=text(win,'VISUAL CONTROL SYSTEM',10,UDim2.fromOffset(20,41),UDim2.fromOffset(250,15),muted)
-local fps=text(win,'',12,UDim2.new(1,-112,0,20),UDim2.fromOffset(93,20),muted); fps.TextXAlignment=Enum.TextXAlignment.Right
-local sidebar=obj('Frame',{BackgroundTransparency=1,Position=UDim2.fromOffset(14,70),Size=UDim2.fromOffset(130,352)},win)
-local host=obj('Frame',{BackgroundTransparency=1,Position=UDim2.fromOffset(156,69),Size=UDim2.new(1,-170,1,-82)},win)
-local tabs,pages={},{}
-local chosen='Main'
-local function selectTab(n) chosen=n; for k,p in pairs(pages) do p.Visible=k==n; tween(tabs[k],{BackgroundColor3=k==n and accent() or Color3.fromRGB(61,72,90)},.18) end end
-for i,n in ipairs({'Main','Visuals','World','Settings'}) do
- local b=button(sidebar,({'◉','◇','✧','⚙'})[i]..'   '..n,UDim2.fromOffset(0,(i-1)*48),UDim2.fromOffset(130,40),function() selectTab(n) end); tabs[n]=b
- local page=obj('ScrollingFrame',{BackgroundTransparency=1,BorderSizePixel=0,Size=UDim2.fromScale(1,1),AutomaticCanvasSize=Enum.AutomaticSize.Y,CanvasSize=UDim2.new(),ScrollBarThickness=3,Visible=false},host); pages[n]=page
- obj('UIListLayout',{Padding=UDim.new(0,7),SortOrder=Enum.SortOrder.LayoutOrder},page); obj('UIPadding',{PaddingRight=UDim.new(0,8),PaddingBottom=UDim.new(0,8)},page)
+--[[ AEROUZ Glass Menu
+  Ctrl      — открыть / закрыть меню (клавишу можно сменить во вкладке «Конфиг»)
+  C         — включить / выключить WalkSpeed (тоже меняется)
+  V         — телепорт к игроку, на которого вы смотрите (если не включён авто-режим)
+  R — невидимость, Z — разворот на 360°, Godmode и ESP включаются во вкладках.
+  Края экрана вспыхивают зелёным при включении и красным при выключении.
+  Конфиги сохраняются в папку AEROUZ (нужны writefile/readfile).
+  Скрипт для LocalScript / вашей игры. Использование в чужих играх нарушает правила Roblox. ]]
+
+if _G.AEROUZ_CLEANUP then pcall(_G.AEROUZ_CLEANUP) end
+
+local Players, UIS, TS, RS = game:GetService("Players"), game:GetService("UserInputService"), game:GetService("TweenService"), game:GetService("RunService")
+local Lighting, Http = game:GetService("Lighting"), game:GetService("HttpService")
+local LP = Players.LocalPlayer
+
+-- ===== Конфиг =====
+local DIR = "AEROUZ"
+local HAS_FS = (writefile and readfile and isfile and makefolder and isfolder) and true or false
+local DEFAULT = {
+	menuBind = "LeftControl", autoSave = true,
+	walkOn = false, walkSpeed = 32, walkBind = "C",
+	fovOn = false, fov = 90, fovSpeed = 8,
+	tpOn = false, tpAuto = false, tpBind = "V", tpMethod = "Instant",
+	tpMin = 2, tpMax = 80, tpAngle = 8, tpCooldown = 1.5,
+	noclipOn = false, noclipBind = "N",
+	accent = "Blue", blurSize = 14, panelX = 0, panelY = 0, hudX = 0, hudY = 0,
+	invisOn = false, invisBind = "R", invisReveal = "LeftShift", invisDepth = 30, godOn = false,
+	spinBind = "Z", spinTime = .4, spinTurns = 1,
+	espOn = true, espNames = true, killerWords = "killer,chaser,hunter,monster,murderer,seeker,преслед,маньяк,убий",
+}
+local cfg = {}
+for k, v in pairs(DEFAULT) do cfg[k] = v end
+
+local function path(name) return DIR .. "/" .. name .. ".json" end
+local function writeCfg(name)
+	if not HAS_FS then return false end
+	pcall(function() if not isfolder(DIR) then makefolder(DIR) end end)
+	return (pcall(writefile, path(name), Http:JSONEncode(cfg)))
 end
-local hot=obj('CanvasGroup',{AnchorPoint=Vector2.new(.5,0),Position=UDim2.new(.5,0,0,-70),Size=UDim2.fromOffset(266,44),GroupTransparency=1,Visible=false},gui); glass(hot,22)
-local ht=text(hot,'',15,UDim2.fromScale(0,0),UDim2.fromScale(1,1)); ht.TextXAlignment=Enum.TextXAlignment.Center; ht.RichText=true
-local token=0
-local function notify(label,state) token=token+1; local n=token; ht.Text=label..(state==nil and '' or (state and '  <font color="#4FDE91">ON</font>' or '  <font color="#FF576B">OFF</font>')); hot.Visible=true; tween(hot,{Position=UDim2.new(.5,0,0,17),GroupTransparency=0},.32); task.delay(1.65,function() if closed or n~=token then return end; tween(hot,{Position=UDim2.new(.5,0,0,-55),GroupTransparency=1},.28); task.delay(.31,function() if not closed and n==token then hot.Visible=false end end) end) end
-local widget=obj('Frame',{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(S.wx,S.wy),Size=UDim2.fromOffset(156,187),Visible=S.widget},gui); glass(widget,15)
-text(widget,'KEYBINDS',11,UDim2.fromOffset(12,8),UDim2.fromOffset(130,18),muted)
-local actions={'Menu','Speed','Teleport','Phase','Spin','FOV'}; local keyRows={}
-for i,a in ipairs(actions) do local l=text(widget,'',12,UDim2.fromOffset(12,25+(i-1)*25),UDim2.fromOffset(132,24)); keyRows[a]=l end
-local function keysUpdate() for a,l in pairs(keyRows) do l.Text=a..'   ['..(S.keys[a] or '-')..']'; l.TextColor3=(a=='Speed' and S.speedOn or a=='FOV' and S.fovOn) and green or white end end
-local order=0; local refresh={}; local sliders={}; local choices={}; local keyButtons={}; local capturing
-local function row(page,h) order=order+1; local r=obj('Frame',{LayoutOrder=order,Size=UDim2.new(1,0,0,h or 44),BackgroundColor3=Color3.fromRGB(48,60,77),BackgroundTransparency=.57,BorderSizePixel=0},pages[page]); round(r,12); return r end
-local function heading(page,label) local r=row(page,28); r.BackgroundTransparency=1; text(r,label,11,UDim2.fromOffset(6,0),UDim2.fromScale(1,1),muted) end
-local function toggle(page,label,k,change) local r=row(page); text(r,label,14,UDim2.fromOffset(12,0),UDim2.new(1,-90,1,0)); local track=obj('TextButton',{Text='',Size=UDim2.fromOffset(45,25),Position=UDim2.new(1,-57,.5,-12),AutoButtonColor=false},r); round(track,15); local knob=obj('Frame',{Size=UDim2.fromOffset(21,21),BackgroundColor3=white,BorderSizePixel=0},track); round(knob,14); local function sync() tween(track,{BackgroundColor3=S[k] and green or Color3.fromRGB(89,98,113)},.18); tween(knob,{Position=UDim2.fromOffset(S[k] and 22 or 2,2)},.22) end; refresh[k]=sync; sync(); connect(track.Activated,function() S[k]=not S[k]; sync(); if change then change() end; notify(label,S[k]); keysUpdate() end) end
-local activeSlide
-local function slider(page,label,k,lo,hi,step,change) sliders[k]={lo,hi}; local r=row(page,58); text(r,label,13,UDim2.fromOffset(12,5),UDim2.new(1,-100,0,21)); local val=text(r,'',12,UDim2.new(1,-93,0,5),UDim2.fromOffset(80,21),muted); val.TextXAlignment=Enum.TextXAlignment.Right
- local track=obj('Frame',{Position=UDim2.fromOffset(14,36),Size=UDim2.new(1,-28,0,6),BackgroundColor3=Color3.fromRGB(101,118,140),BorderSizePixel=0},r); round(track,4); local fill=obj('Frame',{BackgroundColor3=accent(),BorderSizePixel=0},track); round(fill,4); local knob=obj('Frame',{Size=UDim2.fromOffset(15,15),AnchorPoint=Vector2.new(.5,.5),BackgroundColor3=white,BorderSizePixel=0},track); round(knob,8)
- local function sync() local a=math.clamp((S[k]-lo)/(hi-lo),0,1); fill.Size=UDim2.fromScale(a,1); fill.BackgroundColor3=accent(); knob.Position=UDim2.fromScale(a,.5); val.Text=string.format(step>=1 and '%.0f' or '%.2f',S[k]) end; refresh[k]=sync; sync()
- local function update(x) local a=math.clamp((x-track.AbsolutePosition.X)/math.max(1,track.AbsoluteSize.X),0,1); S[k]=math.clamp(math.floor((lo+a*(hi-lo))/step+.5)*step,lo,hi); sync(); if change then change() end end
- local hit=obj('TextButton',{Text='',BackgroundTransparency=1,Size=UDim2.new(1,0,0,28),Position=UDim2.fromOffset(0,26)},r); connect(hit.InputBegan,function(i) if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then activeSlide=update; update(i.Position.X) end end)
+local function readCfg(name)
+	if not HAS_FS or not isfile(path(name)) then return false end
+	local ok, d = pcall(function() return Http:JSONDecode(readfile(path(name))) end)
+	if not ok or type(d) ~= "table" then return false end
+	for k, v in pairs(DEFAULT) do if type(d[k]) == type(v) then cfg[k] = d[k] end end
+	return true
 end
-local function cycle(page,label,k,values,change) choices[k]=values; local r=row(page); text(r,label,13,UDim2.fromOffset(12,0),UDim2.new(1,-130,1,0)); local b; b=button(r,'',UDim2.new(1,-122,0,7),UDim2.fromOffset(111,30),function() local i=table.find(values,S[k]) or 0; S[k]=values[i%#values+1]; b.Text=S[k]; if change then change() end end); refresh[k]=function() b.Text=S[k] end; refresh[k]() end
-local function actionRow(page,label,btn,fn) local r=row(page); text(r,label,13,UDim2.fromOffset(12,0),UDim2.new(1,-130,1,0)); button(r,btn,UDim2.new(1,-122,0,7),UDim2.fromOffset(111,30),fn) end
--- Local gameplay prototypes. Exposed role data only; nothing bypasses server validation.
-local function character() local c=P.Character; return c,c and c:FindFirstChildOfClass('Humanoid'),c and c:FindFirstChild('HumanoidRootPart') end
-local baseSpeed, phased, savedCF, spinning = nil,false,nil,false
-local function applySpeed() local _,h=character(); if not h then return end; if S.speedOn then if baseSpeed==nil then baseSpeed=h.WalkSpeed end; h.WalkSpeed=S.speed elseif baseSpeed then h.WalkSpeed=baseSpeed; baseSpeed=nil end end
-local function targetPlayer() local cam=workspace.CurrentCamera; if not cam then return end; local center=cam.ViewportSize/2; local best, dist=nil,90
- for _,pl in ipairs(Players:GetPlayers()) do if pl~=P and pl.Character then local root=pl.Character:FindFirstChild('HumanoidRootPart'); if root then local v,visible=cam:WorldToViewportPoint(root.Position); local d=(Vector2.new(v.X,v.Y)-center).Magnitude; if visible and d<dist and (root.Position-cam.CFrame.Position).Magnitude<=S.range then best=root; dist=d end end end end; return best end
-local function teleport() local _,_,r=character(); local t=targetPlayer(); if r and t then r.CFrame=t.CFrame*CFrame.new(0,0,4); notify('Teleport',true) else notify('No target',nil) end end
-local function phase() local _,_,r=character(); if not r then return end; if phased then if savedCF then r.CFrame=savedCF end; r.Anchored=false; phased=false; savedCF=nil else savedCF=r.CFrame; r.Anchored=true; r.CFrame=r.CFrame*CFrame.new(0,-5,0); phased=true end; notify('Phase',phased) end
-local function spin() local _,_,r=character(); if not r or spinning or phased then return end; spinning=true; local start=os.clock(); local last=0; local c; c=Run.Heartbeat:Connect(function() if closed or not r.Parent then c:Disconnect(); spinning=false; return end; local a=math.min(1,(os.clock()-start)/S.spin)*2*math.pi; r.CFrame=r.CFrame*CFrame.Angles(0,a-last,0); last=a; if a>=2*math.pi then c:Disconnect(); spinning=false end end); table.insert(conns,c); notify('360°',nil) end
-local function fovToggle() S.fovOn=not S.fovOn; if refresh.fovOn then refresh.fovOn() end; keysUpdate(); notify('FOV',S.fovOn) end
-local colors={Red=red,White=white,Blue=Color3.fromRGB(98,165,255),Green=green,Yellow=Color3.fromRGB(255,218,106)}
-local function clearMarks() for k,h in pairs(marks) do h:Destroy(); marks[k]=nil end end
-local function updateMarks() local want={}; if S.esp then for _,pl in ipairs(Players:GetPlayers()) do if pl~=P and pl.Character then local role=tostring(pl:GetAttribute('Role') or pl.Character:GetAttribute('Role') or ''):lower(); if role=='hunter' or role=='killer' or role=='pursuer' or pl:GetAttribute('IsHunter')==true or Tags:HasTag(pl.Character,'Hunter') then want[pl.Character]=colors[S.hunterColor] end end end end
- if S.pallets then for _,p in ipairs(Tags:GetTagged('Pallet')) do if p:IsDescendantOf(workspace) and (p:IsA('Model') or p:IsA('BasePart')) then want[p]=colors[S.palletColor] end end end
- for k,h in pairs(marks) do if not want[k] or not k.Parent then h:Destroy(); marks[k]=nil end end
- for k,col in pairs(want) do local h=marks[k]; if not h then h=obj('Highlight',{Adornee=k,DepthMode=Enum.HighlightDepthMode.AlwaysOnTop,FillTransparency=.72,OutlineTransparency=.1},workspace); marks[k]=h end; h.FillColor=col; h.OutlineColor=col end end
--- Weather effects use local emitters and pooled footprint decals/parts.
-local original={ClockTime=Lighting.ClockTime,Brightness=Lighting.Brightness,FogEnd=Lighting.FogEnd,FogColor=Lighting.FogColor,Ambient=Lighting.Ambient,OutdoorAmbient=Lighting.OutdoorAmbient}
-local blur=own(obj('BlurEffect',{Name='AuroraBlur',Size=0},Lighting))
-local weather=own(obj('Part',{Name='AuroraWeather',Anchored=true,CanCollide=false,CanQuery=false,CanTouch=false,Transparency=1,Size=Vector3.new(62,1,62)},workspace))
-local rain=obj('ParticleEmitter',{Enabled=false,Rate=0,Lifetime=NumberRange.new(.6,.9),Speed=NumberRange.new(65,85),EmissionDirection=Enum.NormalId.Bottom,Size=NumberSequence.new(.19),Transparency=NumberSequence.new(.32),Color=ColorSequence.new(Color3.fromRGB(177,211,255)),Orientation=Enum.ParticleOrientation.VelocityParallel,Squash=NumberSequence.new(2.2),SpreadAngle=Vector2.new(6,6)},weather)
-local snow=obj('ParticleEmitter',{Enabled=false,Rate=0,Lifetime=NumberRange.new(5,8),Speed=NumberRange.new(5,9),EmissionDirection=Enum.NormalId.Bottom,Size=NumberSequence.new(.22),Color=ColorSequence.new(white),SpreadAngle=Vector2.new(15,15),RotSpeed=NumberRange.new(-45,45)},weather)
-local tracks=own(obj('Folder',{Name='AuroraFootprints'},workspace)); local pool={}; for i=1,36 do pool[i]={part=obj('Part',{Size=Vector3.new(.48,.035,.78),Anchored=true,CanCollide=false,CanQuery=false,CanTouch=false,Transparency=1,Color=Color3.fromRGB(182,194,211),Material=Enum.Material.SmoothPlastic,CastShadow=false},tracks),born=0} end
-local lastStep,ix,side=nil,0,1
-local weatherTween
-local function applyWeather() rain.Enabled=S.weather=='Rain'; snow.Enabled=S.weather=='Snow'; rain.Rate=rain.Enabled and 400*S.intensity*S.quality or 0; snow.Rate=snow.Enabled and 135*S.intensity*S.quality or 0; if not snow.Enabled then for _,v in ipairs(pool) do v.part.Transparency=1; v.born=0 end end end
-local function applyDay() local presets={Default=original,Night={ClockTime=0,Brightness=.75,Ambient=Color3.fromRGB(44,48,75),OutdoorAmbient=Color3.fromRGB(38,44,68)},Sunset={ClockTime=18.1,Brightness=2,Ambient=Color3.fromRGB(130,86,75),OutdoorAmbient=Color3.fromRGB(145,98,80)},Dawn={ClockTime=6.15,Brightness=1.5,Ambient=Color3.fromRGB(110,107,128),OutdoorAmbient=Color3.fromRGB(142,132,139)}}; local p=presets[S.day] or original; if weatherTween then weatherTween:Cancel() end; weatherTween=tween(Lighting,{ClockTime=p.ClockTime,Brightness=p.Brightness,Ambient=p.Ambient,OutdoorAmbient=p.OutdoorAmbient,FogEnd=S.fog>0 and math.max(35,350*(1-S.fog)) or original.FogEnd,FogColor=S.fog>0 and Color3.fromRGB(168,180,199) or original.FogColor},1.4) end
-local menuOpen=false
-local function openMenu(v) menuOpen=v; mouseUnlock.Modal=v; if v then win.Visible=true; win.GroupTransparency=1; scale.Scale=.92; tween(win,{GroupTransparency=0},.26); tween(scale,{Scale=1},.32) else tween(win,{GroupTransparency=1},.23); tween(scale,{Scale=.94},.23); task.delay(.26,function() if not closed and not menuOpen then win.Visible=false end end) end; tween(blur,{Size=v and S.blur or 0},.26) end
-local function refreshAll() for _,f in pairs(refresh) do f() end; for a,b in pairs(keyButtons) do b.Text=S.keys[a] end; keysUpdate(); widget.Visible=S.widget; win.BackgroundTransparency=S.glass; win.Position=UDim2.fromScale(S.x,S.y); widget.Position=UDim2.fromScale(S.wx,S.wy); tween(blur,{Size=menuOpen and S.blur or 0}); applySpeed(); applyWeather(); applyDay(); updateMarks(); selectTab(chosen) end
-heading('Main','MOVEMENT  /  LOCAL TEST'); toggle('Main','WalkSpeed','speedOn',applySpeed); slider('Main','Speed','speed',8,60,1,applySpeed); toggle('Main','Smooth FOV','fovOn'); slider('Main','Field of view','fov',40,120,1); slider('Main','Teleport distance','range',10,200,5); actionRow('Main','Teleport to aimed player','Teleport',teleport); actionRow('Main','Phase below floor','Toggle',phase); slider('Main','360° duration','spin',.25,1.5,.05); actionRow('Main','Character rotation','Spin',spin)
-heading('Visuals','VISIBLE GAME ROLE TAGS'); toggle('Visuals','Hunter ESP','esp',updateMarks); cycle('Visuals','Hunter color','hunterColor',{'Red','White','Blue','Green','Yellow'},updateMarks); toggle('Visuals','Pallet highlights','pallets',updateMarks); cycle('Visuals','Pallet color','palletColor',{'White','Red','Blue','Green','Yellow'},updateMarks)
-heading('World','ATMOSPHERE'); cycle('World','Weather','weather',{'Clear','Rain','Snow'},applyWeather); slider('World','Intensity','intensity',.1,1,.05,applyWeather); cycle('World','Time of day','day',{'Default','Night','Sunset','Dawn'},applyDay); slider('World','Fog','fog',0,1,.05,applyDay); slider('World','Particle quality','quality',.2,1,.05,applyWeather)
-heading('Settings','GLASS APPEARANCE'); slider('Settings','Accent hue','hue',0,1,.02,function() selectTab(chosen) end); slider('Settings','Glass transparency','glass',0,.75,.05,function() win.BackgroundTransparency=S.glass end); slider('Settings','Blur','blur',0,24,1,function() tween(blur,{Size=menuOpen and S.blur or 0}) end); toggle('Settings','Snow in menu','snow'); toggle('Settings','Keybind widget','widget',function() widget.Visible=S.widget end)
-heading('Settings','KEYBINDS'); for _,a in ipairs(actions) do local r=row('Settings'); text(r,a,13,UDim2.fromOffset(12,0),UDim2.new(1,-130,1,0)); local b; b=button(r,S.keys[a],UDim2.new(1,-122,0,7),UDim2.fromOffset(111,30),function() if capturing then keyButtons[capturing].Text=S.keys[capturing] end; capturing=a; b.Text='Press key...' end); keyButtons[a]=b end
-heading('Settings','CONFIG  /  SESSION + COPY'); local cfg=row('Settings',64); local box=obj('TextBox',{Text='',PlaceholderText='Paste or copy config JSON',ClearTextOnFocus=false,TextColor3=white,Font=Enum.Font.Code,TextSize=11,BackgroundColor3=Color3.fromRGB(30,38,52),Size=UDim2.new(1,-24,0,25),Position=UDim2.fromOffset(12,6)},cfg); round(box,6)
-local function importConfig(str) local ok,t=pcall(Http.JSONDecode,Http,str); if not ok or type(t)~='table' then notify('Invalid config',nil); return end; for k,v in pairs(t) do if k=='keys' and type(v)=='table' then for a,kn in pairs(v) do if S.keys[a] and type(kn)=='string' then local good,enum=pcall(function() return Enum.KeyCode[kn] end); if good and enum and enum~=Enum.KeyCode.Unknown then S.keys[a]=kn end end end elseif type(v)==type(defaults[k]) and type(v)~='table' then if type(v)=='number' then if v==v and math.abs(v)<math.huge then local lim=sliders[k]; S[k]=lim and math.clamp(v,lim[1],lim[2]) or math.clamp(v,.04,.96) end elseif choices[k] then if table.find(choices[k],v) then S[k]=v end else S[k]=v end end end; refreshAll(); notify('Config loaded',nil) end
-button(cfg,'Export',UDim2.fromOffset(12,33),UDim2.fromOffset(90,25),function() box.Text=Http:JSONEncode(S); box:CaptureFocus(); notify('Copy config',nil) end); button(cfg,'Import',UDim2.fromOffset(109,33),UDim2.fromOffset(90,25),function() importConfig(box.Text) end)
-actionRow('Settings','Save session preset','Save',function() shared.AuroraPreset=Http:JSONEncode(S); notify('Saved',nil) end); actionRow('Settings','Load session preset','Load',function() if shared.AuroraPreset then importConfig(shared.AuroraPreset) else notify('No preset',nil) end end); actionRow('Settings','Reset settings','Reset',function() for k,v in pairs(defaults) do S[k]=type(v)=='table' and clone(v) or v end; refreshAll(); notify('Defaults restored',nil) end)
-local drag
-local function draggable(handle,target,x,y) handle.Active=true; connect(handle.InputBegan,function(i) if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then drag={target=target,x=x,y=y,start=i.Position,sx=S[x],sy=S[y]} end end) end
-draggable(title,win,'x','y'); draggable(widget,widget,'wx','wy')
-connect(UIS.InputChanged,function(i) if i.UserInputType~=Enum.UserInputType.MouseMovement and i.UserInputType~=Enum.UserInputType.Touch then return end; if activeSlide then activeSlide(i.Position.X) end; if drag then local v=workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1920,1080); S[drag.x]=math.clamp(drag.sx+(i.Position.X-drag.start.X)/v.X,.06,.94); S[drag.y]=math.clamp(drag.sy+(i.Position.Y-drag.start.Y)/v.Y,.08,.92); drag.target.Position=UDim2.fromScale(S[drag.x],S[drag.y]) end end)
-connect(UIS.InputEnded,function(i) if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then activeSlide=nil; drag=nil end end)
-connect(UIS.InputBegan,function(i,processed) if i.UserInputType~=Enum.UserInputType.Keyboard then return end; if capturing then if i.KeyCode~=Enum.KeyCode.Unknown then S.keys[capturing]=i.KeyCode.Name; keyButtons[capturing].Text=i.KeyCode.Name; capturing=nil; keysUpdate() end; return end; if processed or UIS:GetFocusedTextBox() then return end; local k=i.KeyCode.Name; if k==S.keys.Menu then openMenu(not menuOpen) elseif k==S.keys.Speed then S.speedOn=not S.speedOn; refresh.speedOn(); applySpeed(); keysUpdate(); notify('WalkSpeed',S.speedOn) elseif k==S.keys.Teleport then teleport() elseif k==S.keys.Phase then phase() elseif k==S.keys.Spin then spin() elseif k==S.keys.FOV then fovToggle() end end)
-connect(P.CharacterAdded,function(c) phased=false; savedCF=nil; baseSpeed=nil; lastStep=nil; c:WaitForChild('Humanoid',8); if closed then return end; applySpeed(); updateMarks() end)
-local initialFov=workspace.CurrentCamera and workspace.CurrentCamera.FieldOfView or 70; local previousCamera=workspace.CurrentCamera; local fovWasOn=false; local restoringFov=false; local elapsed,frames,checks=0,0,0
-connect(Run.RenderStepped,function(dt) local cam=workspace.CurrentCamera; if not cam then return end; if cam~=previousCamera then previousCamera=cam; initialFov=cam.FieldOfView; fovWasOn=false; restoringFov=false end; if S.fovOn and not fovWasOn and not restoringFov then initialFov=cam.FieldOfView end; if fovWasOn and not S.fovOn then restoringFov=true end; if S.fovOn or restoringFov then local target=S.fovOn and S.fov or initialFov; cam.FieldOfView=cam.FieldOfView+(target-cam.FieldOfView)*(1-math.exp(-dt*12)); if not S.fovOn and math.abs(cam.FieldOfView-target)<.05 then cam.FieldOfView=target; restoringFov=false end end; fovWasOn=S.fovOn; if rain.Enabled or snow.Enabled then weather.Position=cam.CFrame.Position+Vector3.new(0,32,0) end; if menuOpen and S.snow then bg.Visible=true; for _,f in ipairs(flakes) do f.y=(f.y+f.v*dt)%1; f.f.Position=UDim2.fromScale(f.x,f.y) end else bg.Visible=false end; elapsed=elapsed+dt; frames=frames+1; if elapsed>=.5 then fps.Text=math.floor(frames/elapsed+.5)..' FPS'; elapsed=0; frames=0 end end)
-connect(Run.Heartbeat,function(dt) checks=checks+dt; if checks<.18 then return end; checks=0; updateMarks(); local c,h,r=character(); if snow.Enabled and r and h and h.MoveDirection.Magnitude>.1 and (not lastStep or (r.Position-lastStep).Magnitude>1.8) then lastStep=r.Position; side=-side; local p=RaycastParams.new(); p.FilterType=Enum.RaycastFilterType.Exclude; p.FilterDescendantsInstances={c,tracks,weather}; local offset=r.Position+r.CFrame.RightVector*side*.35; local hit=workspace:Raycast(offset,Vector3.new(0,-6,0),p); if hit and hit.Normal.Y>.6 then ix=ix%#pool+1; local a=pool[ix]; a.born=os.clock(); a.part.CFrame=CFrame.new(hit.Position+Vector3.new(0,.028,0))*CFrame.Angles(0,math.rad(r.Orientation.Y),0); a.part.Transparency=.4 end end; for _,a in ipairs(pool) do if a.born>0 then local age=os.clock()-a.born; a.part.Transparency=math.clamp(.4+age/18,.4,1); if age>11 then a.born=0 end end end end)
-shared.AuroraClose=function() if closed then return end; closed=true; if phased then local _,_,r=character(); if r then if savedCF then r.CFrame=savedCF end; r.Anchored=false end end; local oldSpeedOn=S.speedOn; S.speedOn=false; applySpeed(); S.speedOn=oldSpeedOn; if weatherTween then weatherTween:Cancel() end; for k,v in pairs(original) do Lighting[k]=v end; if workspace.CurrentCamera then workspace.CurrentCamera.FieldOfView=initialFov end; clearMarks(); for _,c in ipairs(conns) do c:Disconnect() end; for _,o in ipairs(owned) do o:Destroy() end end
-refreshAll(); notify('Aurora Glass ready',nil)
+local function listCfg()
+	local out = {}
+	if HAS_FS and listfiles then
+		pcall(function() for _, p in ipairs(listfiles(DIR)) do local n = p:match("([^/\\]+)%.json$") if n then out[#out + 1] = n end end end)
+	end
+	return out
+end
+
+-- ===== Утилиты =====
+local conns = {}
+local function on(sig, fn) local c = sig:Connect(fn) conns[#conns + 1] = c return c end
+local function new(cls, props, parent)
+	local i = Instance.new(cls)
+	for k, v in pairs(props) do i[k] = v end
+	i.Parent = parent
+	return i
+end
+local function corner(p, r) return new("UICorner", {CornerRadius = UDim.new(0, r)}, p) end
+local WHITE, GREEN, RED, OFFC = Color3.new(1, 1, 1), Color3.fromRGB(52, 199, 89), Color3.fromRGB(255, 69, 58), Color3.fromRGB(120, 120, 128)
+local ACCENT_MAP = {Blue = Color3.fromRGB(10, 132, 255), Purple = Color3.fromRGB(175, 82, 222), Green = Color3.fromRGB(52, 199, 89), Red = Color3.fromRGB(255, 69, 58), Teal = Color3.fromRGB(90, 200, 245), Orange = Color3.fromRGB(255, 159, 10)}
+local sliderFills = {}
+local TI = TweenInfo.new(.25, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+local FONT = Enum.Font.GothamMedium
+
+local refs = {}
+local function refreshAll() for _, f in ipairs(refs) do f() end end
+local saveToken = 0
+local function changed()
+	refreshAll()
+	if cfg.autoSave and HAS_FS then
+		saveToken += 1
+		local t = saveToken
+		task.delay(.6, function() if t == saveToken then writeCfg("default") end end)
+	end
+end
+
+local function makeDraggable(target, xKey, yKey, handle)
+	local dragging, start, startPos
+	handle.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			start = i.Position
+			startPos = Vector2.new(cfg[xKey], cfg[yKey])
+		end
+	end)
+	on(UIS.InputChanged, function(i)
+		if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+			cfg[xKey] = startPos.X + (i.Position.X - start.X)
+			cfg[yKey] = startPos.Y + (i.Position.Y - start.Y)
+			refreshAll()
+		end
+	end)
+	on(UIS.InputEnded, function(i)
+		if dragging and (i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch) then
+			dragging = false
+			changed()
+		end
+	end)
+end
+
+-- ===== GUI =====
+local gui = new("ScreenGui", {Name = "AEROUZ", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 999}, nil)
+if not pcall(function() gui.Parent = (gethui and gethui()) or game:GetService("CoreGui") end) or not gui.Parent then
+	gui.Parent = LP:WaitForChild("PlayerGui")
+end
+local blur = new("BlurEffect", {Name = "AEROUZ_Blur", Size = 0}, Lighting)
+
+-- вспышка по краям
+local glow = new("CanvasGroup", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, GroupTransparency = 1, Active = false}, gui)
+local glowSides = {}
+local function edge(pos, size, rot)
+	local f = new("Frame", {Position = pos, Size = size, BackgroundColor3 = GREEN, BorderSizePixel = 0}, glow)
+	new("UIGradient", {Rotation = rot, Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, .1), NumberSequenceKeypoint.new(1, 1)})}, f)
+	glowSides[#glowSides + 1] = f
+end
+edge(UDim2.fromScale(0, 0), UDim2.new(1, 0, 0, 120), 90)
+edge(UDim2.new(0, 0, 1, -120), UDim2.new(1, 0, 0, 120), 270)
+edge(UDim2.fromScale(0, 0), UDim2.new(0, 120, 1, 0), 0)
+edge(UDim2.new(1, -120, 0, 0), UDim2.new(0, 120, 1, 0), 180)
+local flashTok = 0
+local showToast
+local function flash(name, isOn)
+	flashTok += 1
+	local t = flashTok
+	for _, f in ipairs(glowSides) do TS:Create(f, TI, {BackgroundColor3 = isOn and GREEN or RED}):Play() end
+	TS:Create(glow, TweenInfo.new(.3, Enum.EasingStyle.Sine), {GroupTransparency = .1}):Play()
+	task.delay(1, function() if t == flashTok then TS:Create(glow, TweenInfo.new(.9, Enum.EasingStyle.Sine), {GroupTransparency = 1}):Play() end end)
+	if name and showToast then showToast(name, isOn) end
+end
+
+-- хотбар liquid glass сверху по центру: имя функции + ВКЛ/ВЫКЛ
+local toastBar = new("CanvasGroup", {AnchorPoint = Vector2.new(.5, 0), Position = UDim2.new(.5, 0, 0, 16), Size = UDim2.fromOffset(260, 44),
+	BackgroundColor3 = Color3.fromRGB(24, 30, 58), BackgroundTransparency = .25, GroupTransparency = 1, ZIndex = 50}, gui)
+corner(toastBar, 22)
+local toastStroke = new("UIStroke", {Color = WHITE, Transparency = .5, Thickness = 1.5}, toastBar)
+local toastName = new("TextLabel", {Font = Enum.Font.GothamBold, TextSize = 15, TextColor3 = WHITE, BackgroundTransparency = 1,
+	Position = UDim2.fromOffset(18, 0), Size = UDim2.new(1, -92, 1, 0), TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd}, toastBar)
+local toastState = new("TextLabel", {Font = Enum.Font.GothamBold, TextSize = 14, BackgroundTransparency = 1,
+	Position = UDim2.new(1, -74, 0, 0), Size = UDim2.fromOffset(58, 44), TextXAlignment = Enum.TextXAlignment.Right}, toastBar)
+local toastTok = 0
+showToast = function(name, isOn)
+	toastTok += 1
+	local t = toastTok
+	toastName.Text = name
+	toastState.Text = isOn and "ВКЛ" or "ВЫКЛ"
+	toastState.TextColor3 = isOn and GREEN or RED
+	TS:Create(toastBar, TweenInfo.new(.2), {GroupTransparency = 0}):Play()
+	task.delay(1.4, function() if t == toastTok then TS:Create(toastBar, TweenInfo.new(.4), {GroupTransparency = 1}):Play() end end)
+end
+
+-- панель (liquid glass)
+local panel = new("CanvasGroup", {Size = UDim2.fromOffset(620, 420), Position = UDim2.fromScale(.5, .5), AnchorPoint = Vector2.new(.5, .5),
+	BackgroundColor3 = Color3.fromRGB(24, 30, 58), BackgroundTransparency = .3, GroupTransparency = 1, Visible = false, Active = true}, gui)
+corner(panel, 30)
+new("UIStroke", {Color = WHITE, Transparency = .55, Thickness = 1.5}, panel)
+local scale = new("UIScale", {Scale = .92}, panel)
+local sheen = new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE, BorderSizePixel = 0}, panel)
+new("UIGradient", {Rotation = 60, Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, .78), NumberSequenceKeypoint.new(.45, .94), NumberSequenceKeypoint.new(1, .88)})}, sheen)
+new("TextLabel", {Text = "AEROUZ", Font = Enum.Font.GothamBold, TextSize = 22, TextColor3 = WHITE, BackgroundTransparency = 1, Position = UDim2.fromOffset(22, 14), Size = UDim2.fromOffset(200, 30), TextXAlignment = Enum.TextXAlignment.Left}, panel)
+local hint = new("TextLabel", {Font = FONT, TextSize = 13, TextColor3 = WHITE, TextTransparency = .45, BackgroundTransparency = 1, Position = UDim2.new(1, -262, 0, 18), Size = UDim2.fromOffset(240, 24), TextXAlignment = Enum.TextXAlignment.Right}, panel)
+local headerDrag = new("TextButton", {Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 46)}, panel)
+makeDraggable(panel, "panelX", "panelY", headerDrag)
+refs[#refs + 1] = function() panel.Position = UDim2.new(.5, cfg.panelX, .5, cfg.panelY) end
+
+local side = new("Frame", {Position = UDim2.fromOffset(12, 60), Size = UDim2.fromOffset(136, 340), BackgroundTransparency = 1}, panel)
+new("UIListLayout", {Padding = UDim.new(0, 6)}, side)
+local pages, tabBtns = {}, {}
+local function select(name)
+	for n, p in pairs(pages) do p.Visible = (n == name) end
+	for n, b in pairs(tabBtns) do TS:Create(b, TI, {BackgroundTransparency = n == name and .72 or .92}):Play() end
+end
+local function Page(name)
+	local p = new("ScrollingFrame", {Position = UDim2.fromOffset(160, 58), Size = UDim2.new(1, -172, 1, -72), BackgroundTransparency = 1, BorderSizePixel = 0,
+		ScrollBarThickness = 3, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(), Visible = false}, panel)
+	new("UIListLayout", {Padding = UDim.new(0, 6)}, p)
+	pages[name] = p
+	local b = new("TextButton", {Text = name, Font = FONT, TextSize = 15, TextColor3 = WHITE, Size = UDim2.new(1, 0, 0, 38), BackgroundColor3 = WHITE, BackgroundTransparency = .92, AutoButtonColor = false}, side)
+	corner(b, 13)
+	b.Activated:Connect(function() select(name) end)
+	tabBtns[name] = b
+	return p
+end
+
+local function Row(page, text, tall)
+	local r = new("Frame", {Size = UDim2.new(1, -8, 0, tall and 58 or 44), BackgroundColor3 = WHITE, BackgroundTransparency = .93}, page)
+	corner(r, 14)
+	new("UIPadding", {PaddingLeft = UDim.new(0, 14), PaddingRight = UDim.new(0, 12)}, r)
+	new("TextLabel", {Text = text, Font = FONT, TextSize = 15, TextColor3 = WHITE, BackgroundTransparency = 1, Size = UDim2.new(.6, 0, 0, tall and 34 or 44), TextXAlignment = Enum.TextXAlignment.Left}, r)
+	return r
+end
+local function Toggle(page, text, key, cb)
+	local r = Row(page, text)
+	local track = new("TextButton", {Text = "", AutoButtonColor = false, Size = UDim2.fromOffset(51, 31), Position = UDim2.new(1, -51, .5, -15.5), BackgroundColor3 = OFFC}, r)
+	corner(track, 16)
+	local knob = new("Frame", {Size = UDim2.fromOffset(27, 27), Position = UDim2.fromOffset(2, 2), BackgroundColor3 = WHITE}, track)
+	corner(knob, 14)
+	refs[#refs + 1] = function()
+		local v = cfg[key]
+		TS:Create(track, TI, {BackgroundColor3 = v and GREEN or OFFC}):Play()
+		TS:Create(knob, TweenInfo.new(.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Position = UDim2.fromOffset(v and 22 or 2, 2)}):Play()
+	end
+	track.Activated:Connect(function() cfg[key] = not cfg[key] if cb then cb(cfg[key]) end changed() end)
+end
+local function Slider(page, text, key, min, max, step, fmt)
+	local r = Row(page, text, true)
+	local val = new("TextLabel", {Font = FONT, TextSize = 14, TextColor3 = WHITE, TextTransparency = .25, BackgroundTransparency = 1, Size = UDim2.fromOffset(80, 34), Position = UDim2.new(1, -80, 0, 0), TextXAlignment = Enum.TextXAlignment.Right}, r)
+	local bar = new("Frame", {Position = UDim2.fromOffset(0, 41), Size = UDim2.new(1, 0, 0, 6), BackgroundColor3 = WHITE, BackgroundTransparency = .75}, r)
+	corner(bar, 3)
+	local fill = new("Frame", {Size = UDim2.fromScale(0, 1), BackgroundColor3 = ACCENT_MAP[cfg.accent] or ACCENT_MAP.Blue}, bar)
+	corner(fill, 3)
+	sliderFills[#sliderFills + 1] = fill
+	local knob = new("Frame", {Size = UDim2.fromOffset(18, 18), AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(0, .5), BackgroundColor3 = WHITE}, bar)
+	corner(knob, 9)
+	local hit = new("TextButton", {Text = "", BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 30), Size = UDim2.new(1, 0, 0, 28)}, r)
+	refs[#refs + 1] = function()
+		local a = math.clamp((cfg[key] - min) / (max - min), 0, 1)
+		fill.Size = UDim2.fromScale(a, 1)
+		knob.Position = UDim2.fromScale(a, .5)
+		val.Text = string.format(fmt or "%g", cfg[key])
+	end
+	local drag = false
+	local function set(x)
+		local a = math.clamp((x - bar.AbsolutePosition.X) / math.max(bar.AbsoluteSize.X, 1), 0, 1)
+		cfg[key] = math.clamp(math.floor((min + (max - min) * a) / step + .5) * step, min, max)
+		changed()
+	end
+	hit.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then drag = true set(i.Position.X) end
+	end)
+	on(UIS.InputChanged, function(i)
+		if drag and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then set(i.Position.X) end
+	end)
+	on(UIS.InputEnded, function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then drag = false end
+	end)
+end
+local function Pill(r, w)
+	local b = new("TextButton", {Font = FONT, TextSize = 14, TextColor3 = WHITE, AutoButtonColor = false, Size = UDim2.fromOffset(w or 120, 30), Position = UDim2.new(1, -(w or 120), .5, -15), BackgroundColor3 = WHITE, BackgroundTransparency = .8}, r)
+	corner(b, 15)
+	new("UIStroke", {Color = WHITE, Transparency = .7}, b)
+	return b
+end
+local listening, listening_cb
+local function Bind(page, text, key)
+	local b = Pill(Row(page, text), 130)
+	refs[#refs + 1] = function() if listening ~= b then b.Text = cfg[key] end end
+	b.Activated:Connect(function()
+		b.Text = "нажмите клавишу…"
+		listening = b
+		listening_cb = function(code) if code ~= Enum.KeyCode.Escape then cfg[key] = code.Name end listening = nil changed() end
+	end)
+end
+local function Choice(page, text, key, opts)
+	local b = Pill(Row(page, text), 130)
+	refs[#refs + 1] = function() b.Text = cfg[key] end
+	b.Activated:Connect(function()
+		local idx = table.find(opts, cfg[key]) or 0
+		cfg[key] = opts[idx % #opts + 1]
+		changed()
+	end)
+end
+local function Button(page, text, cb)
+	local b = new("TextButton", {Text = text, Font = FONT, TextSize = 15, TextColor3 = WHITE, AutoButtonColor = false, Size = UDim2.new(1, -8, 0, 40), BackgroundColor3 = WHITE, BackgroundTransparency = .85}, page)
+	corner(b, 14)
+	new("UIStroke", {Color = WHITE, Transparency = .75}, b)
+	b.Activated:Connect(cb)
+	return b
+end
+
+local function Text(page, text, key)
+	local r = Row(page, text, true)
+	local box = new("TextBox", {Font = FONT, TextSize = 13, TextColor3 = WHITE, ClearTextOnFocus = false, TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.new(1, 0, 0, 24), Position = UDim2.fromOffset(0, 31), BackgroundColor3 = WHITE, BackgroundTransparency = .8}, r)
+	corner(box, 12)
+	new("UIPadding", {PaddingLeft = UDim.new(0, 10)}, box)
+	refs[#refs + 1] = function() if not box:IsFocused() then box.Text = cfg[key] end end
+	box.FocusLost:Connect(function() cfg[key] = box.Text changed() end)
+end
+local doSpin
+
+-- вкладки
+local pMove, pSelf, pEsp, pTp, pDesign, pCfg = Page("Движение"), Page("Игрок"), Page("ESP"), Page("Телепорт"), Page("Оформление"), Page("Конфиг")
+Toggle(pMove, "WalkSpeed", "walkOn", function(v) flash("WalkSpeed", v) end)
+Slider(pMove, "Скорость", "walkSpeed", 16, 200, 1, "%d")
+Bind(pMove, "Клавиша WalkSpeed", "walkBind")
+Toggle(pMove, "FOV", "fovOn")
+Toggle(pMove, "Noclip (сквозь стены)", "noclipOn", function(v) flash("Noclip", v) end)
+Bind(pMove, "Клавиша Noclip", "noclipBind")
+Slider(pMove, "Угол обзора", "fov", 30, 120, 1, "%d°")
+Slider(pMove, "Плавность FOV", "fovSpeed", 1, 20, 1, "%d")
+
+Toggle(pSelf, "Невидимость", "invisOn", function(v) flash("Невидимость", v) end)
+Bind(pSelf, "Клавиша невидимости", "invisBind")
+Bind(pSelf, "Показаться (держать)", "invisReveal")
+Slider(pSelf, "Глубина под картой", "invisDepth", 5, 200, 5, "%d")
+Toggle(pSelf, "Godmode", "godOn", function(v) flash("Godmode", v) end)
+Bind(pSelf, "Клавиша 360", "spinBind")
+Slider(pSelf, "Время разворота, сек", "spinTime", .1, 2, .05, "%.2f")
+Slider(pSelf, "Количество оборотов", "spinTurns", 1, 5, 1, "%d")
+Button(pSelf, "Развернуться на 360 сейчас", function() doSpin() end)
+
+Toggle(pEsp, "ESP игроков", "espOn", function(v) flash("ESP", v) end)
+Toggle(pEsp, "Имена и дистанция", "espNames")
+Text(pEsp, "Слова роли преследователя (через запятую)", "killerWords")
+
+Toggle(pTp, "Телепорт к цели", "tpOn", function(v) flash("Телепорт", v) end)
+Toggle(pTp, "Автоматически, когда смотрю", "tpAuto")
+Bind(pTp, "Клавиша телепорта", "tpBind")
+Choice(pTp, "Способ", "tpMethod", {"Instant", "Smooth", "Behind"})
+Slider(pTp, "Мин. дистанция (ближе — пропуск)", "tpMin", 0, 30, .5, "%.1f")
+Slider(pTp, "Макс. дистанция", "tpMax", 10, 300, 5, "%d")
+Slider(pTp, "Угол прицеливания", "tpAngle", 1, 45, 1, "%d°")
+Slider(pTp, "Задержка, сек", "tpCooldown", .2, 5, .1, "%.1f")
+
+local nameRow = Row(pCfg, "Имя конфига")
+local nameBox = new("TextBox", {Text = "default", PlaceholderText = "имя", Font = FONT, TextSize = 14, TextColor3 = WHITE, ClearTextOnFocus = false, Size = UDim2.fromOffset(150, 30), Position = UDim2.new(1, -150, .5, -15), BackgroundColor3 = WHITE, BackgroundTransparency = .8}, nameRow)
+corner(nameBox, 15)
+local status = new("TextLabel", {Font = FONT, TextSize = 13, TextColor3 = WHITE, TextTransparency = .35, BackgroundTransparency = 1, Size = UDim2.new(1, -8, 0, 36), TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, Text = HAS_FS and "" or "Запись файлов недоступна: конфиг не сохранится между запусками."}, pCfg)
+local function cname() return (nameBox.Text:gsub("[^%w_%-]", "")) ~= "" and (nameBox.Text:gsub("[^%w_%-]", "")) or "default" end
+local function say(t) status.Text = t end
+local function listText() local l = listCfg() return #l > 0 and ("Сохранено: " .. table.concat(l, ", ")) or "Сохранённых конфигов нет" end
+Button(pCfg, "Сохранить конфиг", function() say(writeCfg(cname()) and ("Сохранено: " .. cname() .. ". " .. listText()) or "Не удалось сохранить") end)
+Button(pCfg, "Загрузить конфиг", function() if readCfg(cname()) then refreshAll() say("Загружено: " .. cname()) else say("Конфиг не найден: " .. cname()) end end)
+Button(pCfg, "Удалить конфиг", function() local ok = HAS_FS and delfile and pcall(delfile, path(cname())) say(ok and ("Удалено: " .. cname()) or "Не удалось удалить") end)
+Button(pCfg, "Сбросить настройки", function() for k, v in pairs(DEFAULT) do cfg[k] = v end changed() say("Настройки сброшены") end)
+Toggle(pCfg, "Автосохранение (default)", "autoSave")
+Bind(pCfg, "Клавиша меню", "menuBind")
+status.Text = status.Text ~= "" and status.Text or listText()
+
+Choice(pDesign, "Цвет интерфейса", "accent", {"Blue", "Purple", "Green", "Red", "Teal", "Orange"})
+refs[#refs + 1] = function()
+	local c = ACCENT_MAP[cfg.accent] or ACCENT_MAP.Blue
+	for _, f in ipairs(sliderFills) do f.BackgroundColor3 = c end
+end
+Slider(pDesign, "Сила размытия меню", "blurSize", 0, 30, 1, "%d")
+Button(pDesign, "Сбросить позицию окна и HUD", function() cfg.panelX, cfg.panelY, cfg.hudX, cfg.hudY = 0, 0, 0, 0 changed() end)
+
+-- HUD со статусом функций: середина справа, перетаскиваемый
+local hud = new("Frame", {AnchorPoint = Vector2.new(1, .5), Position = UDim2.new(1, -16, .5, 0), Size = UDim2.fromOffset(176, 0),
+	AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = Color3.fromRGB(24, 30, 58), BackgroundTransparency = .35, Active = true, ZIndex = 40}, gui)
+corner(hud, 18)
+new("UIStroke", {Color = WHITE, Transparency = .6}, hud)
+new("UIPadding", {PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10), PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12)}, hud)
+new("UIListLayout", {Padding = UDim.new(0, 4)}, hud)
+makeDraggable(hud, "hudX", "hudY", hud)
+refs[#refs + 1] = function() hud.Position = UDim2.new(1, -16 + cfg.hudX, .5, cfg.hudY) end
+local HUD_ITEMS = {
+	{key = "walkOn", name = "WalkSpeed"}, {key = "fovOn", name = "FOV"}, {key = "noclipOn", name = "Noclip"},
+	{key = "invisOn", name = "Невидимость"}, {key = "godOn", name = "Godmode"},
+	{key = "espOn", name = "ESP"}, {key = "tpOn", name = "Телепорт"},
+}
+local hudRows = {}
+for _, it in ipairs(HUD_ITEMS) do
+	local r = new("Frame", {Size = UDim2.new(1, 0, 0, 20), BackgroundTransparency = 1}, hud)
+	new("TextLabel", {Text = it.name, Font = FONT, TextSize = 12, TextColor3 = WHITE, TextTransparency = .15, BackgroundTransparency = 1,
+		Size = UDim2.new(1, -46, 1, 0), TextXAlignment = Enum.TextXAlignment.Left}, r)
+	local st = new("TextLabel", {Font = Enum.Font.GothamBold, TextSize = 12, BackgroundTransparency = 1,
+		Size = UDim2.fromOffset(42, 20), Position = UDim2.new(1, -42, 0, 0), TextXAlignment = Enum.TextXAlignment.Right}, r)
+	hudRows[it.key] = st
+end
+refs[#refs + 1] = function()
+	for _, it in ipairs(HUD_ITEMS) do
+		local on_ = cfg[it.key]
+		local st = hudRows[it.key]
+		st.Text = on_ and "ВКЛ" or "ВЫКЛ"
+		st.TextColor3 = on_ and GREEN or RED
+	end
+end
+
+-- снег
+local snow = new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 20, Active = false}, panel)
+local flakes = {}
+for i = 1, 45 do
+	local s = math.random(2, 5)
+	local f = new("Frame", {Size = UDim2.fromOffset(s, s), BackgroundColor3 = WHITE, BackgroundTransparency = math.random(25, 70) / 100, BorderSizePixel = 0, ZIndex = 20}, snow)
+	corner(f, 5)
+	flakes[i] = {f = f, x = math.random(), y = math.random(), v = math.random(18, 46), d = math.random() * 6.28}
+end
+
+-- открытие / закрытие
+local open = false
+local function setOpen(v)
+	open = v
+	if v then panel.Visible = true end
+	TS:Create(panel, TweenInfo.new(.35, Enum.EasingStyle.Quint), {GroupTransparency = v and 0 or 1}):Play()
+	TS:Create(scale, TweenInfo.new(.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Scale = v and 1 or .92}):Play()
+	TS:Create(blur, TweenInfo.new(.35), {Size = v and cfg.blurSize or 0}):Play()
+	if not v then task.delay(.36, function() if not open then panel.Visible = false end end) end
+end
+on(RS.RenderStepped, function(dt)
+	if not open then return end
+	local W, H = panel.AbsoluteSize.X / scale.Scale, panel.AbsoluteSize.Y / scale.Scale
+	for _, k in ipairs(flakes) do
+		k.y += k.v * dt / H
+		k.d += dt
+		if k.y > 1.02 then k.y = -.02 k.x = math.random() end
+		k.f.Position = UDim2.fromOffset(k.x * W + math.sin(k.d) * 10, k.y * H)
+	end
+end)
+
+-- ===== Логика: WalkSpeed =====
+local defaultWS, wasOn = 16, false
+on(RS.Heartbeat, function()
+	local c = LP.Character
+	local h = c and c:FindFirstChildOfClass("Humanoid")
+	if not h then return end
+	if cfg.walkOn then
+		if h.WalkSpeed ~= cfg.walkSpeed then h.WalkSpeed = cfg.walkSpeed end
+		wasOn = true
+	else
+		if wasOn then h.WalkSpeed = defaultWS wasOn = false else defaultWS = h.WalkSpeed end
+	end
+end)
+
+-- ===== Логика: Noclip =====
+local collOrig = setmetatable({}, {__mode = "k"})
+local noclipWas = false
+on(RS.Stepped, function()
+	local c = LP.Character
+	if not c then return end
+	if cfg.noclipOn then
+		noclipWas = true
+		for _, d in ipairs(c:GetDescendants()) do
+			if d:IsA("BasePart") and d.CanCollide then
+				collOrig[d] = true
+				d.CanCollide = false
+			end
+		end
+	elseif noclipWas then
+		noclipWas = false
+		for _, d in ipairs(c:GetDescendants()) do
+			if d:IsA("BasePart") and collOrig[d] then
+				d.CanCollide = true
+				collOrig[d] = nil
+			end
+		end
+	end
+end)
+
+-- ===== Логика: плавный FOV =====
+local defFov, fovBack = workspace.CurrentCamera.FieldOfView, false
+on(RS.RenderStepped, function(dt)
+	local cam = workspace.CurrentCamera
+	local a = 1 - math.exp(-cfg.fovSpeed * dt)
+	if cfg.fovOn then
+		fovBack = true
+		cam.FieldOfView += (cfg.fov - cam.FieldOfView) * a
+	elseif fovBack then
+		cam.FieldOfView += (defFov - cam.FieldOfView) * a
+		if math.abs(cam.FieldOfView - defFov) < .1 then cam.FieldOfView = defFov fovBack = false end
+	else
+		defFov = cam.FieldOfView
+	end
+end)
+
+-- ===== Логика: телепорт =====
+local function root(c) return c and c:FindFirstChild("HumanoidRootPart") end
+local function findTarget()
+	local cam, mine = workspace.CurrentCamera, root(LP.Character)
+	if not mine then return end
+	local best, bestA
+	for _, p in ipairs(Players:GetPlayers()) do
+		local h = p ~= LP and root(p.Character)
+		local hum = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+		if h and hum and hum.Health > 0 then
+			local d = (h.Position - mine.Position).Magnitude
+			if d >= cfg.tpMin and d <= cfg.tpMax then
+				local dir = (h.Position - cam.CFrame.Position).Unit
+				local a = math.deg(math.acos(math.clamp(cam.CFrame.LookVector:Dot(dir), -1, 1)))
+				if a <= cfg.tpAngle and (not bestA or a < bestA) then best, bestA = h, a end
+			end
+		end
+	end
+	return best
+end
+local lastTp = 0
+local function tryTeleport()
+	if os.clock() - lastTp < cfg.tpCooldown then return end
+	local mine, t = root(LP.Character), findTarget()
+	if not (mine and t) then return end
+	lastTp = os.clock()
+	local dest
+	if cfg.tpMethod == "Behind" then
+		dest = t.CFrame * CFrame.new(0, 0, 3.5)
+	else
+		local dir = (mine.Position - t.Position) * Vector3.new(1, 0, 1)
+		dir = dir.Magnitude > .1 and dir.Unit or Vector3.new(0, 0, 1)
+		local p = t.Position + dir * 3.5
+		dest = CFrame.lookAt(p, Vector3.new(t.Position.X, p.Y, t.Position.Z))
+	end
+	if cfg.tpMethod == "Smooth" then TS:Create(mine, TweenInfo.new(.25, Enum.EasingStyle.Quad), {CFrame = dest}):Play()
+	else mine.CFrame = dest end
+end
+on(RS.Heartbeat, function() if cfg.tpOn and cfg.tpAuto then tryTeleport() end end)
+
+-- ===== Логика: невидимость (под картой) =====
+local inv = {under = false, uy = 0, surf = 0, hh = 3, plat = nil, char = nil}
+local function revealHeld()
+	if UIS:GetFocusedTextBox() then return false end
+	local ok, k = pcall(function() return Enum.KeyCode[cfg.invisReveal] end)
+	if not ok or not k then return false end
+	if UIS:IsKeyDown(k) then return true end
+	return cfg.invisReveal == "LeftShift" and UIS:IsKeyDown(Enum.KeyCode.RightShift)
+end
+local function rayParams()
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	rp.FilterDescendantsInstances = {LP.Character, inv.plat}
+	return rp
+end
+local function dropPlat() if inv.plat then inv.plat:Destroy() inv.plat = nil end end
+local function enterUnder(r)
+	local pos = r.Position
+	local res = workspace:Raycast(pos, Vector3.new(0, -10, 0), rayParams())
+	inv.hh = res and (pos.Y - res.Position.Y) or 3
+	inv.surf, inv.uy = pos.Y, pos.Y - cfg.invisDepth
+	inv.plat = inv.plat or new("Part", {Anchored = true, CanCollide = true, Transparency = 1, Size = Vector3.new(80, 1, 80)}, workspace)
+	r.CFrame = CFrame.new(pos.X, inv.uy, pos.Z) * (r.CFrame - r.CFrame.Position)
+	r.AssemblyLinearVelocity = Vector3.zero
+	inv.under = true
+	LP.DevCameraOcclusionMode = Enum.DevCameraOcclusionMode.Invisicam
+end
+local function leaveUnder(r)
+	local pos = r.Position
+	local res = workspace:Raycast(Vector3.new(pos.X, inv.surf + 8, pos.Z), Vector3.new(0, -400, 0), rayParams())
+	local y = res and (res.Position.Y + inv.hh + .2) or inv.surf
+	r.CFrame = CFrame.new(pos.X, y, pos.Z) * (r.CFrame - r.CFrame.Position)
+	r.AssemblyLinearVelocity = Vector3.zero
+	inv.under = false
+	dropPlat()
+	LP.DevCameraOcclusionMode = Enum.DevCameraOcclusionMode.Zoom
+end
+local function invisStep()
+	local c = LP.Character
+	local r, h = root(c), c and c:FindFirstChildOfClass("Humanoid")
+	if c ~= inv.char then inv.char = c inv.under = false dropPlat() end
+	if not (r and h) then return end
+	local want = cfg.invisOn and h.Health > 0 and not revealHeld()
+	if want and not inv.under then enterUnder(r)
+	elseif not want and inv.under then
+		if h.Health > 0 then leaveUnder(r) else inv.under = false dropPlat() end
+	end
+	if inv.under and inv.plat then
+		inv.plat.CFrame = CFrame.new(r.Position.X, inv.uy - inv.hh - .5, r.Position.Z)
+		if r.Position.Y < inv.uy - 6 then r.CFrame += Vector3.new(0, inv.uy - r.Position.Y, 0) r.AssemblyLinearVelocity = Vector3.zero end
+	end
+end
+RS:BindToRenderStep("AEROUZ_cam", Enum.RenderPriority.Camera.Value + 1, function()
+	if inv.under then local cam = workspace.CurrentCamera cam.CFrame += Vector3.new(0, inv.surf - inv.uy, 0) end
+end)
+
+-- ===== Логика: прозрачность и godmode =====
+local orig, invisWas, godWas = setmetatable({}, {__mode = "k"}), false, false
+local function playerState()
+	local c = LP.Character
+	local h = c and c:FindFirstChildOfClass("Humanoid")
+	if not h then return end
+	if inv.under or invisWas then
+		for _, d in ipairs(c:GetDescendants()) do
+			if (d:IsA("BasePart") and d.Name ~= "HumanoidRootPart") or d:IsA("Decal") then
+				if inv.under then
+					if orig[d] == nil then orig[d] = d.Transparency end
+					d.Transparency = 1
+				elseif orig[d] ~= nil then
+					d.Transparency = orig[d]
+					orig[d] = nil
+				end
+			end
+		end
+		h.DisplayDistanceType = inv.under and Enum.HumanoidDisplayDistanceType.None or Enum.HumanoidDisplayDistanceType.Viewer
+		invisWas = inv.under
+	end
+	if cfg.godOn then
+		godWas = true
+		h.BreakJointsOnDeath = false
+		h:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
+		if h.Health > 0 and h.Health < h.MaxHealth then h.Health = h.MaxHealth end
+		for _, d in ipairs(c:GetDescendants()) do if d:IsA("BasePart") and d.CanTouch then d.CanTouch = false end end
+	elseif godWas then
+		godWas = false
+		h:SetStateEnabled(Enum.HumanoidStateType.Dead, true)
+		for _, d in ipairs(c:GetDescendants()) do if d:IsA("BasePart") then d.CanTouch = true end end
+	end
+end
+on(RS.Heartbeat, function() invisStep() playerState() end)
+
+-- ===== Логика: ESP =====
+local esp = {}
+local function hit(str)
+	str = str:lower()
+	for w in cfg.killerWords:lower():gmatch("[^,]+") do
+		w = w:match("^%s*(.-)%s*$")
+		if w ~= "" and str:find(w, 1, true) then return true end
+	end
+	return false
+end
+local function isKiller(p)
+	if p.Team and hit(p.Team.Name) then return true end
+	local c = p.Character
+	if c then
+		if c.Parent and c.Parent ~= workspace and hit(c.Parent.Name) then return true end
+		for _, a in ipairs({"Killer", "IsKiller", "Role", "Team"}) do
+			local v = c:GetAttribute(a)
+			if v == nil then v = p:GetAttribute(a) end
+			if v == true or (type(v) == "string" and hit(v)) then return true end
+		end
+	end
+	return false
+end
+local function dropEsp(p) local e = esp[p] if e then e.hl:Destroy() e.bb:Destroy() esp[p] = nil end end
+local lastEsp = 0
+on(RS.Heartbeat, function()
+	if os.clock() - lastEsp < .1 then return end
+	lastEsp = os.clock()
+	local me = root(LP.Character)
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= LP then
+			local c = p.Character
+			local r = root(c)
+			local hum = c and c:FindFirstChildOfClass("Humanoid")
+			if cfg.espOn and r and hum and hum.Health > 0 then
+				local e = esp[p]
+				if not e or e.c ~= c then
+					dropEsp(p)
+					local hl = new("Highlight", {Adornee = c, FillTransparency = .65, OutlineTransparency = 0, DepthMode = Enum.HighlightDepthMode.AlwaysOnTop}, gui)
+					local bb = new("BillboardGui", {Adornee = c:FindFirstChild("Head") or r, AlwaysOnTop = true, Size = UDim2.fromOffset(200, 36), StudsOffset = Vector3.new(0, 2.6, 0)}, gui)
+					local lb = new("TextLabel", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 14, TextStrokeTransparency = .3}, bb)
+					e = {c = c, hl = hl, bb = bb, lb = lb}
+					esp[p] = e
+				end
+				local k = isKiller(p)
+				local col = k and RED or GREEN
+				e.hl.FillColor, e.hl.OutlineColor, e.lb.TextColor3 = col, col, col
+				e.bb.Enabled = cfg.espNames
+				e.lb.Text = p.DisplayName .. (k and " [ПРЕСЛЕДОВАТЕЛЬ]" or "") .. (me and (" [" .. math.floor((r.Position - me.Position).Magnitude) .. "]") or "")
+			else
+				dropEsp(p)
+			end
+		end
+	end
+end)
+on(Players.PlayerRemoving, dropEsp)
+
+-- ===== Логика: разворот на 360° =====
+local spinning = false
+function doSpin()
+	local r = root(LP.Character)
+	if spinning or not r then return end
+	spinning = true
+	local total, t0, last = math.rad(360 * cfg.spinTurns), os.clock(), 0
+	local con
+	con = RS.RenderStepped:Connect(function()
+		local a = math.min((os.clock() - t0) / cfg.spinTime, 1)
+		local rot = total * math.sin(a * math.pi / 2)
+		if r.Parent then r.CFrame = r.CFrame * CFrame.Angles(0, rot - last, 0) end
+		last = rot
+		if a >= 1 or not r.Parent then con:Disconnect() spinning = false end
+	end)
+end
+
+-- ===== Ввод =====
+on(UIS.InputBegan, function(i, gp)
+	if i.UserInputType ~= Enum.UserInputType.Keyboard then return end
+	if listening then local f = listening_cb listening_cb = nil if f then f(i.KeyCode) end return end
+	if UIS:GetFocusedTextBox() then return end
+	local n = i.KeyCode.Name
+	if n == cfg.menuBind or (cfg.menuBind == "LeftControl" and n == "RightControl") then setOpen(not open) return end
+	if gp then return end
+	if n == cfg.walkBind then cfg.walkOn = not cfg.walkOn flash("WalkSpeed", cfg.walkOn) changed()
+	elseif n == cfg.tpBind and cfg.tpOn then tryTeleport()
+	elseif n == cfg.invisBind then cfg.invisOn = not cfg.invisOn flash("Невидимость", cfg.invisOn) changed()
+	elseif n == cfg.noclipBind then cfg.noclipOn = not cfg.noclipOn flash("Noclip", cfg.noclipOn) changed()
+	elseif n == cfg.spinBind then doSpin() end
+end)
+
+-- ===== Старт =====
+readCfg("default")
+refs[#refs + 1] = function() hint.Text = cfg.menuBind:gsub("Control", "Ctrl") .. " — меню" end
+select("Движение")
+refreshAll()
+
+_G.AEROUZ_CLEANUP = function()
+	cfg.invisOn, cfg.godOn, cfg.walkOn, cfg.noclipOn = false, false, false, false
+	pcall(invisStep)
+	pcall(playerState)
+	pcall(function()
+		local c = LP.Character
+		if c then for _, d in ipairs(c:GetDescendants()) do if d:IsA("BasePart") then d.CanCollide = true end end end
+	end)
+	pcall(function() RS:UnbindFromRenderStep("AEROUZ_cam") end)
+	dropPlat()
+	pcall(function() LP.Character.Humanoid.WalkSpeed = defaultWS end)
+	for _, c in ipairs(conns) do c:Disconnect() end
+	gui:Destroy() blur:Destroy()
+end
