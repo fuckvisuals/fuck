@@ -2431,7 +2431,8 @@ do -- Routine Module: StarterGui.YARHM.FUNCTIONS
 		
 		function FUNCTIONSmodule.ftToggleVisibility()
 			if getgenv().fBSFButton.BackgroundTransparency == 0 then
-				getgenv().fBSFRealButton.BackgroundTransparency = 1
+				getgenv().fBSFRealButton.Interactable = false
+                getgenv().fBSFRealButton.BackgroundTransparency = 1
 				getgenv().fBSFRealButton.TextTransparency = 1
 				getgenv().fBSFRealButton.UIStroke.Transparency = 1
 				getgenv().fBSFRealButton.Lock.TextTransparency = 1
@@ -2444,7 +2445,8 @@ do -- Routine Module: StarterGui.YARHM.FUNCTIONS
 					Transparency = 0.5
 				}):Play()
 			else
-				getgenv().fBSFRealButton.BackgroundTransparency = 0
+				getgenv().fBSFRealButton.Interactable = true
+                getgenv().fBSFRealButton.BackgroundTransparency = 0
 				getgenv().fBSFRealButton.TextTransparency = 0
 				getgenv().fBSFRealButton.UIStroke.Transparency = 0
 				getgenv().fBSFRealButton.Lock.TextTransparency = 0
@@ -2460,7 +2462,158 @@ do -- Routine Module: StarterGui.YARHM.FUNCTIONS
 			YARHMPointSave:set(string.gsub(getgenv().fBSFRealButton.Name, "_", ""), udim2Serializer(getgenv().fBSFRealButton.Position) .. "|" .. udim2Serializer(getgenv().fBSFRealButton.Size) .. "|" .. tostring(getgenv().fBSFRealButton.Visible) .. "|" .. tostring(getgenv().fBSF_ButtonDragger.CanBeDragged))
 		end
 		
-		function FUNCTIONSmodule.createFloatingButton(item,button,buttonname,fromload)
+		local quickBinds = {}
+        local captureBind = nil
+        local bindInput = game:GetService("UserInputService")
+        local bindHud = Instance.new("Frame")
+        bindHud.Name = "QuickBinds"
+        bindHud.AnchorPoint = Vector2.new(1, 0.5)
+        bindHud.Position = UDim2.new(1, -16, 0.5, 0)
+        bindHud.Size = UDim2.fromOffset(230, 60)
+        bindHud.BackgroundColor3 = Color3.fromRGB(23, 28, 38)
+        bindHud.BackgroundTransparency = 0.12
+        bindHud.Parent = script.Parent
+        local round = Instance.new("UICorner", bindHud)
+        round.CornerRadius = UDim.new(0, 12)
+        local outline = Instance.new("UIStroke", bindHud)
+        outline.Color = Color3.fromRGB(130, 150, 180)
+        outline.Transparency = 0.5
+        local heading = Instance.new("TextLabel", bindHud)
+        heading.BackgroundTransparency = 1
+        heading.Position = UDim2.fromOffset(35, 3)
+        heading.Size = UDim2.new(1, -45, 0, 25)
+        heading.Font = Enum.Font.GothamBold
+        heading.TextSize = 14
+        heading.TextColor3 = Color3.fromRGB(230, 235, 245)
+        heading.TextXAlignment = Enum.TextXAlignment.Left
+        heading.Text = "KEYBINDS"
+        local keyboardIcon = Instance.new("Frame", bindHud)
+        keyboardIcon.BackgroundTransparency = 1
+        keyboardIcon.Position = UDim2.fromOffset(10, 10)
+        keyboardIcon.Size = UDim2.fromOffset(17, 12)
+        Instance.new("UICorner", keyboardIcon).CornerRadius = UDim.new(0, 3)
+        Instance.new("UIStroke", keyboardIcon).Color = Color3.fromRGB(200, 215, 235)
+        for i = 1, 3 do
+            local bar = Instance.new("Frame", keyboardIcon)
+            bar.BorderSizePixel = 0
+            bar.BackgroundColor3 = Color3.fromRGB(200, 215, 235)
+            bar.Position = UDim2.fromOffset(2 + (i - 1) * 5, 3)
+            bar.Size = UDim2.fromOffset(3, 2)
+        end
+        local spaceBar = Instance.new("Frame", keyboardIcon)
+        spaceBar.BorderSizePixel = 0
+        spaceBar.BackgroundColor3 = Color3.fromRGB(200, 215, 235)
+        spaceBar.Position = UDim2.fromOffset(4, 8)
+        spaceBar.Size = UDim2.fromOffset(9, 1)
+        local rows = Instance.new("TextLabel", bindHud)
+        rows.BackgroundTransparency = 1
+        rows.Position = UDim2.fromOffset(10, 31)
+        rows.Size = UDim2.new(1, -20, 1, -35)
+        rows.TextXAlignment = Enum.TextXAlignment.Left
+        rows.TextYAlignment = Enum.TextYAlignment.Top
+        rows.TextColor3 = Color3.fromRGB(205, 215, 230)
+        rows.TextSize = 12
+        rows.Font = Enum.Font.Gotham
+        local function refreshBinds()
+            local lines = {"CTRL  /  Menu"}
+            local entries = {}
+            for _, entry in pairs(quickBinds) do
+                if entry.key then table.insert(entries, entry.key.Name .. "  /  " .. entry.title) end
+            end
+            table.sort(entries)
+            for _, line in ipairs(entries) do table.insert(lines, line) end
+            rows.Text = table.concat(lines, "\n")
+            ts:Create(bindHud, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                Size = UDim2.fromOffset(230, 42 + 17 * #lines)
+            }):Play()
+        end
+        refreshBinds()
+        local keysDown = {}
+        local function allowedKey(key)
+            return key ~= Enum.KeyCode.Unknown and key ~= Enum.KeyCode.Escape
+                and key ~= Enum.KeyCode.Backspace and key ~= Enum.KeyCode.LeftControl
+                and key ~= Enum.KeyCode.RightControl and key ~= Enum.KeyCode.Space
+        end
+        local function setBind(entry, key)
+            for _, other in pairs(quickBinds) do
+                if other ~= entry and other.key == key then other.key = nil end
+            end
+            entry.key = key
+        end
+        local function registerBind(moduleName, title, target, callback, fallback)
+            local id = moduleName .. "::" .. title
+            local entry = quickBinds[id]
+            if not entry then
+                entry = {title = title}
+                quickBinds[id] = entry
+                if moduleName == "Murder Mystery 2" and title == "Shoot murderer" then
+                    setBind(entry, Enum.KeyCode.R)
+                end
+            end
+            if callback then entry.target = target; entry.callback = callback end
+            if fallback then entry.fallback = fallback end
+            if target then
+                target.InputBegan:Connect(function(input)
+                    if input.UserInputType ~= Enum.UserInputType.MouseButton2 then return end
+                    captureBind = entry
+                    heading.Text = "PRESS KEY / BACKSPACE"
+                end)
+            end
+            refreshBinds()
+            return entry
+        end
+        local function bindModuleName(item)
+            for _, module in ipairs(getgenv().Modules or {}) do
+                for _, candidate in ipairs(module) do
+                    if candidate == item then return module.Name or "Module" end
+                end
+            end
+            return "Module"
+        end
+        bindInput.InputEnded:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.Keyboard then keysDown[input.KeyCode] = nil end
+        end)
+        bindInput.WindowFocusReleased:Connect(function()
+            table.clear(keysDown)
+            captureBind = nil
+            heading.Text = "KEYBINDS"
+        end)
+        bindInput.InputBegan:Connect(function(input, processed)
+            if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+            local key = input.KeyCode
+            if keysDown[key] then return end
+            keysDown[key] = true
+            if bindInput:GetFocusedTextBox() then return end
+            if captureBind then
+                if key == Enum.KeyCode.Escape then
+                    captureBind = nil
+                elseif key == Enum.KeyCode.Backspace then
+                    captureBind.key = nil
+                    captureBind = nil
+                elseif allowedKey(key) and not processed then
+                    setBind(captureBind, key)
+                    captureBind = nil
+                end
+                if not captureBind then heading.Text = "KEYBINDS"; refreshBinds() end
+                return
+            end
+            if processed or not allowedKey(key) then return end
+            for _, entry in pairs(quickBinds) do
+                if entry.key == key and not entry.busy then
+                    local callback = entry.target and entry.target.Parent and entry.callback or entry.fallback
+                    if not callback then return end
+                    entry.busy = true
+                    task.spawn(function()
+                        local ok, err = pcall(callback)
+                        if not ok then warn("[YARHM bind]", err) end
+                        entry.busy = false
+                    end)
+                    return
+                end
+            end
+        end)
+
+        function FUNCTIONSmodule.createFloatingButton(item,button,buttonname,fromload)
 			if not getgenv().YARHM.FloatingButtons:FindFirstChild(string.gsub(buttonname, "_", "")) then
 				
 				
@@ -2487,6 +2640,10 @@ do -- Routine Module: StarterGui.YARHM.FUNCTIONS
 				local floatingButtonObjectSelf = floatingButtonObjects[#floatingButtonObjects]
 		
 				newFloatingButton.MouseButton1Click:Connect(function()
+                    if not newFloatingButton.Visible or not newFloatingButton.Interactable or captureBind then return end
+                    local dragger = floatingButtonDraggers[string.gsub(buttonname, "_", "")]
+                    if dragger and dragger.Dragging then return end
+                    if getgenv().fBSFRealButton then return end
 					if typeof(item["Args"][2]) == "function" then
 						item["Args"][2](button)
 					else
@@ -2584,35 +2741,18 @@ do -- Routine Module: StarterGui.YARHM.FUNCTIONS
 					FUNCTIONSmodule.finetuneFloatingButton(floatingButtonObjectSelf, floatingButtonDraggers[string.gsub(buttonname, "_", "")])
 				end)
 		
-				newFloatingButton.InputBegan:Connect(function(input)
-					if input.UserInputType == Enum.UserInputType.MouseButton2 then
-						FUNCTIONSmodule.notification("Press a key to bind " .. string.gsub(buttonname, "_", "") .. " to...")
-						local keytobind
-						local result
-						repeat
-							result = UserInputService.InputBegan:Wait()
-							if result.UserInputType == Enum.UserInputType.Keyboard then keytobind = result.KeyCode end
-						until keytobind
-		
-						FUNCTIONSmodule.notification(string.gsub(buttonname, "_", "") .. " binded to key " .. result.KeyCode.Name .. "!")
-						task.wait(0.1) floatingButtonKeybinds[string.gsub(buttonname, "_", "")] = keytobind	
-					end
-				end)
-		
-				local uis = game:GetService("UserInputService")
-				if uis.KeyboardEnabled and uis.MouseEnabled then
-					floatingButtonConnections[string.gsub(buttonname, "_", "")] = uis.InputBegan:Connect(function(inp, processed)
-						if processed then return end
-						if inp.KeyCode == floatingButtonKeybinds[string.gsub(buttonname, "_", "")] then
-							if typeof(item["Args"][2]) == "function" then
-								item["Args"][2](button)
-							else
-								item["Args"][2][buttonname](button)
-							end
-						end
-					end)
-				end
-		
+				local title = string.gsub(buttonname, "_", " ")
+                local entry = registerBind(bindModuleName(item), title, newFloatingButton, nil, nil)
+                if not entry.fallback then
+                    entry.fallback = function()
+                        if typeof(item["Args"][2]) == "function" then
+                            item["Args"][2](button)
+                        else
+                            item["Args"][2][buttonname](button)
+                        end
+                    end
+                end
+
 			else
 				floatingButtonKeybinds[string.gsub(buttonname, "_", "")] = nil
 				if floatingButtonConnections[string.gsub(buttonname, "_", "")] then
@@ -2636,8 +2776,13 @@ do -- Routine Module: StarterGui.YARHM.FUNCTIONS
 			for _, module in ipairs(getgenv().Modules) do
 				for _, item in ipairs(module) do
 					if item["Type"] == "Button" then
-						local key = string.gsub(item["Args"][1], "_", "")
-						local saved = YARHMPointSave:get(key)
+						if module.Name == "Murder Mystery 2" and item["Args"][1] == "Shoot murderer" then
+                            registerBind(module.Name, item["Args"][1], nil, nil, function()
+                                item["Args"][2](nil)
+                            end)
+                        end
+                        local key = string.gsub(item["Args"][1], "_", "")
+                        local saved = YARHMPointSave:get(key)
 						if saved then
 							FUNCTIONSmodule.createFloatingButton(item, Instance.new("TextButton"), item["Args"][1], true)
 						end
@@ -2648,120 +2793,7 @@ do -- Routine Module: StarterGui.YARHM.FUNCTIONS
 		
 		
 		
-		local quickBinds = {}
-        local captureBind = nil
-        local bindInput = game:GetService("UserInputService")
-        local bindHud = Instance.new("Frame")
-        bindHud.Name = "QuickBinds"
-        bindHud.AnchorPoint = Vector2.new(1, 0.5)
-        bindHud.Position = UDim2.new(1, -16, 0.5, 0)
-        bindHud.Size = UDim2.fromOffset(230, 60)
-        bindHud.BackgroundColor3 = Color3.fromRGB(23, 28, 38)
-        bindHud.BackgroundTransparency = 0.12
-        bindHud.Parent = script.Parent
-        local round = Instance.new("UICorner", bindHud)
-        round.CornerRadius = UDim.new(0, 12)
-        local outline = Instance.new("UIStroke", bindHud)
-        outline.Color = Color3.fromRGB(130, 150, 180)
-        outline.Transparency = 0.5
-        local heading = Instance.new("TextLabel", bindHud)
-        heading.BackgroundTransparency = 1
-        heading.Position = UDim2.fromOffset(35, 3)
-        heading.Size = UDim2.new(1, -45, 0, 25)
-        heading.Font = Enum.Font.GothamBold
-        heading.TextSize = 14
-        heading.TextColor3 = Color3.fromRGB(230, 235, 245)
-        heading.TextXAlignment = Enum.TextXAlignment.Left
-        heading.Text = "KEYBINDS"
-        local keyboardIcon = Instance.new("Frame", bindHud)
-        keyboardIcon.BackgroundTransparency = 1
-        keyboardIcon.Position = UDim2.fromOffset(10, 10)
-        keyboardIcon.Size = UDim2.fromOffset(17, 12)
-        Instance.new("UICorner", keyboardIcon).CornerRadius = UDim.new(0, 3)
-        Instance.new("UIStroke", keyboardIcon).Color = Color3.fromRGB(200, 215, 235)
-        for i = 1, 3 do
-            local bar = Instance.new("Frame", keyboardIcon)
-            bar.BorderSizePixel = 0
-            bar.BackgroundColor3 = Color3.fromRGB(200, 215, 235)
-            bar.Position = UDim2.fromOffset(2 + (i - 1) * 5, 3)
-            bar.Size = UDim2.fromOffset(3, 2)
-        end
-        local spaceBar = Instance.new("Frame", keyboardIcon)
-        spaceBar.BorderSizePixel = 0
-        spaceBar.BackgroundColor3 = Color3.fromRGB(200, 215, 235)
-        spaceBar.Position = UDim2.fromOffset(4, 8)
-        spaceBar.Size = UDim2.fromOffset(9, 1)
-        local rows = Instance.new("TextLabel", bindHud)
-        rows.BackgroundTransparency = 1
-        rows.Position = UDim2.fromOffset(10, 31)
-        rows.Size = UDim2.new(1, -20, 1, -35)
-        rows.TextXAlignment = Enum.TextXAlignment.Left
-        rows.TextYAlignment = Enum.TextYAlignment.Top
-        rows.TextColor3 = Color3.fromRGB(205, 215, 230)
-        rows.TextSize = 12
-        rows.Font = Enum.Font.Gotham
-        local function refreshBinds()
-            local lines = {"CTRL  /  Menu"}
-            local entries = {}
-            for _, entry in pairs(quickBinds) do
-                if entry.key then table.insert(entries, entry.key.Name .. "  /  " .. entry.title) end
-            end
-            table.sort(entries)
-            for _, line in ipairs(entries) do table.insert(lines, line) end
-            rows.Text = table.concat(lines, "\n")
-            ts:Create(bindHud, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-                Size = UDim2.fromOffset(230, 42 + 17 * #lines)
-            }):Play()
-        end
-        refreshBinds()
-        local function registerBind(moduleName, title, target, callback, fallback)
-            local id = moduleName .. "::" .. title
-            local entry = quickBinds[id] or {title = title}
-            quickBinds[id] = entry
-            entry.target = target
-            entry.callback = callback
-            entry.fallback = fallback
-            target.InputBegan:Connect(function(input)
-                if input.UserInputType ~= Enum.UserInputType.MouseButton2 then return end
-                captureBind = entry
-                heading.Text = "PRESS KEY / BACKSPACE"
-            end)
-        end
-        bindInput.InputBegan:Connect(function(input, processed)
-            if input.UserInputType ~= Enum.UserInputType.Keyboard or bindInput:GetFocusedTextBox() then return end
-            local key = input.KeyCode
-            if captureBind then
-                if key == Enum.KeyCode.Escape then
-                    captureBind = nil
-                elseif key == Enum.KeyCode.Backspace then
-                    captureBind.key = nil
-                    captureBind = nil
-                elseif key ~= Enum.KeyCode.LeftControl and key ~= Enum.KeyCode.RightControl and key ~= Enum.KeyCode.Space and key ~= Enum.KeyCode.Unknown then
-                    for _, entry in pairs(quickBinds) do
-                        if entry.key == key then entry.key = nil end
-                    end
-                    captureBind.key = key
-                    captureBind = nil
-                end
-                if not captureBind then heading.Text = "KEYBINDS"; refreshBinds() end
-                return
-            end
-            if processed then return end
-            for _, entry in pairs(quickBinds) do
-                if entry.key == key and not entry.busy then
-                    entry.busy = true
-                    task.spawn(function()
-                        local callback = entry.target and entry.target.Parent and entry.callback or entry.fallback
-                        local ok, err = pcall(callback)
-                        if not ok then warn("[YARHM bind]", err) end
-                        entry.busy = false
-                    end)
-                    break
-                end
-            end
-        end)
-
-        function FUNCTIONSmodule.loader(module)
+		        function FUNCTIONSmodule.loader(module)
 			--local unloadtween = ts:Create(AREA, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
 			--	Position = UDim2.fromScale(1.55, 0.606)
 			--})
@@ -2865,7 +2897,7 @@ do -- Routine Module: StarterGui.YARHM.FUNCTIONS
 					local hold = false
 		
 					local function invokeButton() item["Args"][2](button) end
-                    button.MouseButton1Click:Connect(invokeButton)
+                    button.MouseButton1Click:Connect(function() if not captureBind then invokeButton() end end)
                     registerBind(module.Name or "Module", item["Args"][1], button, invokeButton, function()
                         item["Args"][2](nil)
                     end)
@@ -2919,8 +2951,8 @@ do -- Routine Module: StarterGui.YARHM.FUNCTIONS
 		
 						Instance.new("UICorner", button).CornerRadius = UDim.new(1, 0)
 		
-						button.MouseButton1Click:Connect(function()
-							if item["Toggleable"] then
+						local function invokeGrid()
+                            if item["Toggleable"] then
 								item["Args"][2][buttonname](button)
 								--print(States[buttonname .. module.Name])
 								if States[buttonname .. module.Name] then
@@ -2937,9 +2969,17 @@ do -- Routine Module: StarterGui.YARHM.FUNCTIONS
 							else
 								item["Args"][2][buttonname](button)
 							end
-						end)
-		
-						local cah = ClickAndHold.new(button, 0.5)
+                        end
+                        button.MouseButton1Click:Connect(function() if not captureBind then invokeGrid() end end)
+                        registerBind(module.Name or "Module", string.gsub(buttonname, "_", " "), button, invokeGrid, function()
+                            item["Args"][2][buttonname](nil)
+                            if item["Toggleable"] then
+                                local id = buttonname .. module.Name
+                                States[id] = not States[id]
+                            end
+                        end)
+
+                        local cah = ClickAndHold.new(button, 0.5)
 						cah.Holded.Event:Connect(function()
 							FUNCTIONSmodule.createFloatingButton(item, button, buttonname)
 						end)
@@ -3011,7 +3051,7 @@ do -- Routine Module: StarterGui.YARHM.FUNCTIONS
 						end
 						item["Args"][2](clonetoggletoggler, toggleStates[item["Args"][1] .. module.Name])
                     end
-                    clonetoggletoggler.MouseButton1Click:Connect(invokeToggle)
+                    clonetoggletoggler.MouseButton1Click:Connect(function() if not captureBind then invokeToggle() end end)
                     registerBind(module.Name or "Module", item["Args"][1], clonetoggletoggler, invokeToggle, function()
                         local id = item["Args"][1] .. module.Name
                         toggleStates[id] = not toggleStates[id]
