@@ -1843,7 +1843,6 @@ end
 local function role()
 	if namedTool(player, "gun", false) then return "Sheriff" end
 	if namedTool(player, "knife", false) then return "Murderer" end
-	if not RunService:IsStudio() then return "Unknown" end
 	local assigned = player:GetAttribute("Role")
 	if type(assigned) == "string" and assigned ~= "" then return assigned end
 	local team = player.Team and player.Team.Name
@@ -1905,7 +1904,6 @@ function World.record(mode, model, part, point)
 end
 
 function World.practiceClick()
-	if not RunService:IsStudio() then return end
 	local camera = Workspace.CurrentCamera
 	if not camera then return end
 	local silent, range = F.active("silent"), F.active("range")
@@ -2084,7 +2082,7 @@ function World.render(dt)
 				local gun = namedTool(player, "gun", true)
 				if gun and Players:GetPlayerFromCharacter(model) then
 					pcall(function() gun:Activate() end)
-				elseif RunService:IsStudio() then
+				elseif not Players:GetPlayerFromCharacter(model) then
 					World.record("Trigger Bot", model, hit.Instance, hit.Position)
 				end
 			end
